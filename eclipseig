@@ -1,0 +1,1271 @@
+--!nocheck
+--[[
+	Blossom UI Library (single file)
+
+	local Blossom = loadstring(readfile("Blossom.luau"))()      -- executor
+	local Blossom = require(path.to.Blossom)                    -- Studio
+
+	local Window = Blossom.new({ Title = "Blossom", Script = "blossom.lua", Build = "operation one" })
+	Window:Category("Combat")
+	local Rage = Window:Tab({ Name = "Rage", Icon = "target" })
+	local Main = Rage:Section({ Name = "Main", Icon = "robot", Side = 1 })
+	Main:Toggle({ Name = "Enabled", Default = true, Keybind = Enum.KeyCode.C, Callback = print })
+
+	Elements: Toggle, Slider, RangeSlider, Dropdown, Colorpicker, Keybind, Button,
+	          Textbox, Label, Divider, Listbox.
+	Toggle and Label also accept Keybind = and Color = for inline controls.
+	Every element returns an object with .Value and :Set(value, silent).
+
+	Options for Blossom.new: Title, Script, Build, Theme, MenuKey, Font (a font family string),
+	Size and MinSize (Vector2), Resizable (default true). Window:SetSize(width, height) resizes from code.
+]]
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local HttpService = game:GetService("HttpService")
+
+local INTER = "rbxassetid://12187365364"
+local Vec2, Dim2 = Vector2.new, UDim2.new
+local Offset = UDim2.fromOffset
+local RGB = Color3.fromRGB
+local floor, round = math.floor, math.round
+local FULL = 99
+
+-- Spacing rule: Pad around every surface, Gap between stacked items. Sizes are even so centring stays on whole pixels.
+local Metrics = {
+	Pad = 10, Gap = 6, SectionGap = 10,
+	Radius = 3, SmallRadius = 2, CardRadius = 4, PillRadius = 5, PopupRadius = 5, FloatRadius = 6, WindowRadius = 6,
+	WindowW = 586, WindowH = 466, MinWindowW = 520, MinWindowH = 380, SidebarW = 141, ContentX = 142, ColumnW = 207,
+	TabW = 121, TabH = 28, TabPitch = 32, CategoryToTab = 25, TabToCategory = 25, FirstCategory = 56, SearchH = 28,
+	Row = 16, HeaderH = 24, HeaderDescH = 40,
+	DividerH = 9, SliderH = 33, DropdownH = 47, InputH = 26, ButtonH = 28, ListRowH = 24,
+	ToggleW = 28, ToggleH = 16, ToggleKnob = 10, Knob = 11, PickerKnob = 8, TrackH = 9, TrackY = 24, TrackInset = 5,
+	ChipH = 16, ValueChipH = 17, Swatch = 14, ChipGap = 2,
+}
+
+local Themes = {
+	Blossom = {
+		Background = RGB(42, 44, 52), Tab = RGB(48, 50, 58), Outline = RGB(65, 68, 80), Inline = RGB(56, 58, 68),
+		Text = RGB(232, 234, 245), InactiveText = RGB(126, 130, 148), Accent = RGB(113, 159, 226), Element = RGB(54, 57, 68),
+		Gradient = RGB(172, 187, 209), Shadow = RGB(0, 0, 0), HoveredElement = RGB(72, 77, 90),
+	},
+	Afterglow = {
+		Background = RGB(34, 28, 25), Tab = RGB(30, 23, 20), Outline = RGB(60, 46, 38), Inline = RGB(42, 33, 29),
+		Text = RGB(240, 232, 226), InactiveText = RGB(140, 122, 110), Accent = RGB(255, 145, 60), Element = RGB(49, 34, 27),
+		Gradient = RGB(172, 167, 163), Shadow = RGB(0, 0, 0), HoveredElement = RGB(70, 51, 42),
+	},
+	Frostbite = {
+		Background = RGB(22, 30, 38), Tab = RGB(16, 25, 32), Outline = RGB(42, 58, 72), Inline = RGB(27, 38, 47),
+		Text = RGB(228, 240, 248), InactiveText = RGB(114, 136, 152), Accent = RGB(86, 219, 255), Element = RGB(28, 39, 52),
+		Gradient = RGB(164, 172, 178), Shadow = RGB(0, 0, 0), HoveredElement = RGB(44, 60, 74),
+	},
+	Volt = {
+		Background = RGB(24, 24, 20), Tab = RGB(18, 18, 14), Outline = RGB(54, 54, 40), Inline = RGB(32, 32, 26),
+		Text = RGB(242, 242, 226), InactiveText = RGB(134, 134, 112), Accent = RGB(255, 250, 76), Element = RGB(32, 32, 26),
+		Gradient = RGB(170, 170, 158), Shadow = RGB(0, 0, 0), HoveredElement = RGB(58, 58, 44),
+	},
+	Obsidian = {
+		Background = RGB(16, 16, 18), Tab = RGB(12, 11, 14), Outline = RGB(44, 42, 52), Inline = RGB(24, 24, 29),
+		Text = RGB(234, 232, 244), InactiveText = RGB(118, 114, 134), Accent = RGB(159, 109, 255), Element = RGB(24, 23, 31),
+		Gradient = RGB(166, 164, 175), Shadow = RGB(0, 0, 0), HoveredElement = RGB(236, 240, 248),
+	},
+	["Sakura Drift"] = {
+		Background = RGB(38, 28, 34), Tab = RGB(32, 23, 29), Outline = RGB(70, 50, 62), Inline = RGB(48, 35, 43),
+		Text = RGB(248, 234, 242), InactiveText = RGB(150, 122, 138), Accent = RGB(255, 155, 205), Element = RGB(44, 46, 48),
+		Gradient = RGB(176, 166, 172), Shadow = RGB(0, 0, 0), HoveredElement = RGB(77, 53, 67),
+	},
+	["Neon Mirage"] = {
+		Background = RGB(22, 16, 34), Tab = RGB(17, 12, 28), Outline = RGB(54, 40, 82), Inline = RGB(32, 23, 48),
+		Text = RGB(238, 232, 252), InactiveText = RGB(128, 114, 160), Accent = RGB(255, 86, 255), Element = RGB(30, 21, 46),
+		Gradient = RGB(144, 163, 182), Shadow = RGB(0, 0, 0), HoveredElement = RGB(56, 39, 84),
+	},
+	["Copper Dust"] = {
+		Background = RGB(39, 30, 25), Tab = RGB(34, 25, 20), Outline = RGB(72, 54, 42), Inline = RGB(49, 36, 28),
+		Text = RGB(244, 232, 220), InactiveText = RGB(148, 124, 104), Accent = RGB(243, 152, 86), Element = RGB(51, 34, 22),
+		Gradient = RGB(173, 164, 155), Shadow = RGB(0, 0, 0), HoveredElement = RGB(77, 56, 42),
+	},
+	Abyss = {
+		Background = RGB(12, 20, 28), Tab = RGB(8, 15, 22), Outline = RGB(30, 48, 62), Inline = RGB(18, 30, 40),
+		Text = RGB(222, 236, 246), InactiveText = RGB(100, 128, 148), Accent = RGB(52, 176, 238), Element = RGB(16, 28, 38),
+		Gradient = RGB(158, 169, 176), Shadow = RGB(0, 0, 0), HoveredElement = RGB(32, 51, 67),
+	},
+	Porcelain = {
+		Background = RGB(250, 248, 244), Tab = RGB(236, 234, 230), Outline = RGB(214, 212, 208), Inline = RGB(255, 255, 255),
+		Text = RGB(44, 46, 54), InactiveText = RGB(140, 142, 150), Accent = RGB(133, 176, 255), Element = RGB(255, 255, 255),
+		Gradient = RGB(214, 218, 226), Shadow = RGB(120, 120, 120), HoveredElement = RGB(255, 255, 255),
+	},
+	Graphite = {
+		Background = RGB(32, 30, 30), Tab = RGB(40, 40, 40), Outline = RGB(58, 60, 62), Inline = RGB(42, 45, 46),
+		Text = RGB(236, 236, 250), InactiveText = RGB(128, 128, 134), Accent = RGB(105, 159, 237), Element = RGB(44, 46, 46),
+		Gradient = RGB(190, 190, 190), Shadow = RGB(0, 0, 0), HoveredElement = RGB(67, 70, 72),
+	},
+}
+local ThemeOrder = { "Blossom", "Afterglow", "Frostbite", "Volt", "Obsidian", "Sakura Drift", "Neon Mirage", "Copper Dust", "Abyss", "Porcelain", "Graphite" }
+local ThemeKeys = {
+	{ "Background", "Background" }, { "Tab", "Tab" }, { "Outline", "Outline" }, { "Inline", "Inline" },
+	{ "Text", "Text" }, { "Inactive Text", "InactiveText" }, { "Accent", "Accent" }, { "Element", "Element" },
+	{ "Gradient", "Gradient" }, { "Shadow", "Shadow" }, { "Hovered Element", "HoveredElement" },
+}
+local Casings = { "Normal", "Lower Case", "Upper Case", "Bold Case" }
+local Fonts = {
+	Inter = INTER,
+	["Builder Sans"] = "rbxasset://fonts/families/BuilderSans.json",
+	Roboto = "rbxasset://fonts/families/Roboto.json",
+	Montserrat = "rbxasset://fonts/families/Montserrat.json",
+	["Source Sans Pro"] = "rbxasset://fonts/families/SourceSansPro.json",
+	Ubuntu = "rbxasset://fonts/families/Ubuntu.json",
+	Nunito = "rbxasset://fonts/families/Nunito.json",
+	Arimo = "rbxasset://fonts/families/Arimo.json",
+}
+local FontOrder = { "Inter", "Builder Sans", "Roboto", "Montserrat", "Source Sans Pro", "Ubuntu", "Nunito", "Arimo" }
+local WeightOrder = { "Regular", "Medium", "SemiBold", "Bold" }
+
+local Current = table.clone(Themes.Blossom)
+local Casing = "Normal"
+local FontFamily = INTER
+local BodyWeight = Enum.FontWeight.SemiBold
+
+-------------------------------------------------------------------------------
+-- Animator: one render-step loop driving springs. Retargeting keeps velocity,
+-- so interrupted motion stays continuous, and it costs far less than TweenService.
+-------------------------------------------------------------------------------
+
+local Presets = {
+	Fast = { W = 42, Z = 1 },      -- hover and colour feedback
+	Knob = { W = 44, Z = 0.86 },   -- toggles and slider knobs
+	Follow = { W = 34, Z = 1 },    -- things attached to the pointer
+	Smooth = { W = 26, Z = 1 },    -- layout and popups
+	Soft = { W = 19, Z = 1 },      -- page transitions, theme morphs
+	Settle = { W = 24, Z = 0.8 },  -- small overshoot for reflow
+}
+
+local Active, Tracks, Jobs = {}, {}, {}
+local EPS = { number = 0.0015, Color3 = 0.003, UDim2 = 0.4, Vector2 = 0.4 }
+
+local function encode(v)
+	local kind = typeof(v)
+	if kind == "number" then return { v } end
+	if kind == "Color3" then return { v.R, v.G, v.B } end
+	if kind == "UDim2" then return { v.X.Scale, v.X.Offset, v.Y.Scale, v.Y.Offset } end
+	if kind == "Vector2" then return { v.X, v.Y } end
+	error("cannot animate " .. kind)
+end
+
+local function decode(kind, x)
+	if kind == "number" then return x[1] end
+	if kind == "Color3" then return Color3.new(math.clamp(x[1], 0, 1), math.clamp(x[2], 0, 1), math.clamp(x[3], 0, 1)) end
+	if kind == "UDim2" then return Dim2(x[1], round(x[2]), x[3], round(x[4])) end
+	return Vec2(round(x[1]), round(x[2]))
+end
+
+local function untrack(entry)
+	entry.Dead = true
+	local map = Tracks[entry.Target]
+	if map and map[entry.Prop] == entry then
+		map[entry.Prop] = nil
+		if next(map) == nil then Tracks[entry.Target] = nil end
+	end
+end
+
+local function animate(target, prop, goal, preset, opts)
+	local map = Tracks[target]
+	if not map then map = {}; Tracks[target] = map end
+	local entry = map[prop]
+	if not entry then
+		local from = encode(target[prop])
+		local vel = {}
+		for i = 1, #from do vel[i] = 0 end
+		entry = { Target = target, Prop = prop, Kind = typeof(goal), X = from, V = vel }
+		map[prop] = entry
+		table.insert(Active, entry)
+	end
+	entry.G, entry.Goal = encode(goal), goal
+	entry.P = Presets[preset or "Smooth"]
+	entry.Done = opts and opts.Done or nil
+	entry.Step = opts and opts.Step or nil
+end
+
+local function snap(target, prop, value)
+	local map = Tracks[target]
+	local entry = map and map[prop]
+	if entry then untrack(entry) end
+	target[prop] = value
+end
+
+local function place(target, prop, value, animated, preset)
+	if animated then animate(target, prop, value, preset) else snap(target, prop, value) end
+end
+
+local function stepAnimator(dt)
+	dt = math.min(dt, 1 / 20)
+	local cache = {}
+	local i = 1
+	while i <= #Active do
+		local e = Active[i]
+		if e.Dead then
+			Active[i] = Active[#Active]
+			Active[#Active] = nil
+		else
+			local c = cache[e.P]
+			if not c then
+				local w, z = e.P.W, e.P.Z
+				local t = dt
+				if z >= 1 then
+					local k = math.exp(-w * t)
+					c = { k * (1 + w * t), k * t, -k * w * w * t, k * (1 - w * t) }
+				else
+					local wd = w * math.sqrt(1 - z * z)
+					local k, co, si = math.exp(-z * w * t), math.cos(wd * t), math.sin(wd * t)
+					c = { k * (co + z * w * si / wd), k * si / wd, -k * w * w * si / wd, k * (co - z * w * si / wd) }
+				end
+				cache[e.P] = c
+			end
+			local x, v, g = e.X, e.V, e.G
+			local eps, settled = EPS[e.Kind], true
+			local velEps = eps * e.P.W
+			for n = 1, #x do
+				local d = x[n] - g[n]
+				local nv = c[3] * d + c[4] * v[n]
+				local nd = c[1] * d + c[2] * v[n]
+				x[n], v[n] = g[n] + nd, nv
+				local channelEps = (e.Kind == "UDim2" and n % 2 == 1) and 0.0005 or eps
+				if math.abs(nd) > channelEps or math.abs(nv) > velEps then settled = false end
+			end
+			if settled then
+				e.Target[e.Prop] = e.Goal
+				if e.Step then e.Step(e.Goal) end
+				local done = e.Done
+				untrack(e)
+				Active[i] = Active[#Active]
+				Active[#Active] = nil
+				if done then task.spawn(done) end
+			else
+				local value = decode(e.Kind, x)
+				if value ~= e.Last then
+					e.Last = value
+					e.Target[e.Prop] = value
+					if e.Step then e.Step(value) end
+				end
+				i += 1
+			end
+		end
+	end
+end
+
+local FrameConnection
+local sweepHover
+local function ensureLoop()
+	if FrameConnection then return end
+	FrameConnection = RunService.RenderStepped:Connect(function(dt)
+		stepAnimator(dt)
+		for job in Jobs do job(dt) end
+		sweepHover()
+	end)
+end
+
+-------------------------------------------------------------------------------
+-- Theme, casing and font registries
+-------------------------------------------------------------------------------
+
+local Bound, ByKey, Dynamic, Cased, NoFade = {}, {}, {}, {}, {}
+
+local function resolve(source)
+	if type(source) == "function" then return source() end
+	return Current[source]
+end
+
+local function forget(inst)
+	local bindings = Bound[inst]
+	if bindings then
+		for prop, source in bindings do
+			if type(source) == "string" then
+				local set = ByKey[source]
+				if set then set[inst] = nil end
+			end
+		end
+	end
+	Bound[inst], Dynamic[inst], Cased[inst], Tracks[inst], NoFade[inst] = nil, nil, nil, nil, nil
+end
+
+local function bind(inst, prop, source)
+	local bindings = Bound[inst]
+	if not bindings then
+		bindings = {}
+		Bound[inst] = bindings
+		inst.Destroying:Once(function() forget(inst) end)
+	end
+	bindings[prop] = source
+	if type(source) == "string" then
+		local set = ByKey[source]
+		if not set then set = {}; ByKey[source] = set end
+		set[inst] = prop
+	else
+		Dynamic[inst] = true
+	end
+	inst[prop] = resolve(source)
+end
+
+local function refresh(inst, preset)
+	local bindings = Bound[inst]
+	if not bindings then return end
+	for prop, source in bindings do
+		local value = resolve(source)
+		if preset == false or typeof(value) == "ColorSequence" then
+			snap(inst, prop, value)
+		else
+			animate(inst, prop, value, preset or "Fast")
+		end
+	end
+end
+
+local function applyCase(text)
+	if Casing == "Lower Case" then return string.lower(text) end
+	if Casing == "Upper Case" or Casing == "Bold Case" then return string.upper(text) end
+	return text
+end
+
+local function fontOf(weight)
+	if Casing == "Bold Case" then weight = Enum.FontWeight.Bold end
+	return Font.new(FontFamily, weight or BodyWeight, Enum.FontStyle.Normal)
+end
+
+local function setText(inst, text, prop)
+	prop = prop or "Text"
+	local entry = Cased[inst]
+	if not entry then entry = {}; Cased[inst] = entry end
+	entry[prop] = text
+	inst[prop] = applyCase(text)
+end
+
+local function applyTextSettings()
+	for inst, entry in Cased do
+		for prop, raw in entry do
+			if prop == "Text" or prop == "PlaceholderText" then inst[prop] = applyCase(raw) end
+		end
+		inst.FontFace = fontOf(entry.Weight)
+	end
+end
+
+local TEXT_CLASSES = { TextLabel = true, TextButton = true, TextBox = true }
+
+local function new(class, props, parent)
+	local inst = Instance.new(class)
+	if inst:IsA("GuiObject") then
+		inst.BorderSizePixel = 0
+		inst.BackgroundTransparency = 1
+	end
+	if class == "TextButton" then
+		inst.AutoButtonColor = false
+		inst.Text = ""
+	end
+	if TEXT_CLASSES[class] then
+		if class ~= "TextButton" then Cased[inst] = {} end
+		inst.FontFace = fontOf(nil)
+		inst.TextSize = 13
+		inst.TextXAlignment = Enum.TextXAlignment.Left
+		inst.TextYAlignment = Enum.TextYAlignment.Top
+	end
+	local bg, fg, radius, border
+	if props then
+		for key, value in props do
+			if key == "Bg" then bg = value
+			elseif key == "Fg" then fg = value
+			elseif key == "Radius" then radius = value
+			elseif key == "Border" then border = value
+			elseif key == "Weight" then
+				Cased[inst].Weight = value
+				inst.FontFace = fontOf(value)
+			elseif (key == "Text" and class ~= "TextBox" or key == "PlaceholderText") and TEXT_CLASSES[class] then
+				setText(inst, value, key)
+			else
+				inst[key] = value
+			end
+		end
+	end
+	if bg then
+		if not (props and props.BackgroundTransparency) then inst.BackgroundTransparency = 0 end
+		bind(inst, "BackgroundColor3", bg)
+	end
+	if fg then bind(inst, "TextColor3", fg) end
+	if radius then
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = radius >= FULL and UDim.new(0.5, 0) or UDim.new(0, radius)
+		corner.Parent = inst
+	end
+	if border then
+		local stroke = Instance.new("UIStroke")
+		stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		stroke.Thickness = 1
+		bind(stroke, "Color", border)
+		stroke.Parent = inst
+	end
+	if parent then inst.Parent = parent end
+	return inst
+end
+
+-- Top-aligned text at a computed whole-pixel offset. Roblox blurs glyphs that land on half pixels,
+-- which is what centred alignment produces when the free space is odd.
+local function capOffset(rowH, size)
+	local capHeight = round(size * 0.7)
+	return math.ceil((rowH - capHeight) / 2 - round(size * 0.16))
+end
+
+local function label(parent, o)
+	local size, rowH = o.TextSize or 12, o.RowH or Metrics.Row
+	local x = o.X or 0
+	return new("TextLabel", {
+		Fg = o.Fg or "Text", Text = o.Text or "", TextSize = size, Weight = o.Weight, TextTruncate = o.Truncate,
+		TextTransparency = o.TextTransparency, ZIndex = o.ZIndex,
+		Position = Offset(x, (o.Y or 0) + capOffset(rowH, size)),
+		Size = o.W and Offset(o.W, rowH) or Dim2(1, -x - (o.Right or 0), 0, rowH),
+	}, parent)
+end
+
+-- Centres text inside a fixed width using its measured bounds, floored to a whole pixel.
+local function centeredLabel(parent, width, o)
+	o.Truncate = Enum.TextTruncate.AtEnd
+	local text = label(parent, o)
+	local y, rowH = text.Position.Y.Offset, o.RowH or Metrics.Row
+	local function fit()
+		-- The box keeps the full available width. Sizing a truncating label from its own
+		-- bounds shrinks it further each time, because truncated text measures narrower.
+		text.Size = Offset(width - 12, rowH)
+		text.Position = Offset(floor((width - math.min(math.ceil(text.TextBounds.X), width - 12)) / 2), y)
+	end
+	text:GetPropertyChangedSignal("TextBounds"):Connect(fit)
+	fit()
+	return text, function(newWidth)
+		width = newWidth
+		fit()
+	end
+end
+
+local function addGradient(inst)
+	local gradient = Instance.new("UIGradient")
+	gradient.Rotation = 90
+	bind(gradient, "Color", function() return ColorSequence.new(Color3.new(1, 1, 1), Current.Gradient) end)
+	gradient.Parent = inst
+	return gradient
+end
+
+-- Native UIShadow styles, fitted to the original: a CSS-like blur (2 sigma) with Spread split across both sides.
+local Shadows = {
+	Large = { Blur = 10, Spread = 0, Transparency = 0.3 },    -- window and popup windows
+	PickerKnob = { Blur = 6, Spread = 6, Transparency = 0.5 }, -- colour picker knobs only
+}
+
+-- UIShadow is still rolling out, so clients without it simply draw no shadow.
+local ShadowsAvailable = pcall(function() Instance.new("UIShadow"):Destroy() end)
+
+local function addShadow(inst, style)
+	if not ShadowsAvailable then return nil end
+	local preset = Shadows[style]
+	local shadow = Instance.new("UIShadow")
+	shadow.BlurRadius = UDim.new(0, preset.Blur)
+	shadow.Spread = Offset(preset.Spread, preset.Spread)
+	shadow.Transparency = preset.Transparency
+	bind(shadow, "Color", "Shadow")
+	shadow.Parent = inst
+	return shadow
+end
+
+local function fire(callback, ...)
+	if callback then task.spawn(callback, ...) end
+end
+
+local function clamp01(n) return math.clamp(n, 0, 1) end
+
+local function isClick(input)
+	return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch
+end
+
+-- AbsolutePosition and GetMouseLocation use different origins whenever a top bar inset exists.
+-- Offsetting by the ScreenGui's own AbsolutePosition puts the pointer in AbsolutePosition space.
+local ScreenRef
+
+local function mousePos()
+	local location = UserInputService:GetMouseLocation()
+	if ScreenRef then return location + ScreenRef.AbsolutePosition end
+	return location
+end
+
+local function toLayer(point)
+	return ScreenRef and point - ScreenRef.AbsolutePosition or point
+end
+
+local function inside(frame, point, margin)
+	margin = margin or 0
+	local p, s = frame.AbsolutePosition, frame.AbsoluteSize
+	return point.X >= p.X - margin and point.X <= p.X + s.X + margin and point.Y >= p.Y - margin and point.Y <= p.Y + s.Y + margin
+end
+
+-- Polls once per rendered frame, so dragging costs one update per frame however fast the mouse reports.
+local function beginDrag(onMove, onEnd, onFrame)
+	local last
+	local function job(dt)
+		local point = mousePos()
+		if not last or point ~= last then
+			last = point
+			if onMove then onMove(point) end
+		end
+		if onFrame then onFrame(point, dt) end
+	end
+	Jobs[job] = true
+	local ended
+	ended = UserInputService.InputEnded:Connect(function(input)
+		if isClick(input) then
+			ended:Disconnect()
+			Jobs[job] = nil
+			local point = mousePos()
+			if onMove and point ~= last then onMove(point) end
+			if onEnd then onEnd(point) end
+		end
+	end)
+end
+
+-- Roblox skips MouseLeave on fast movement and fires MouseEnter for covered objects, so hover
+-- is confirmed against the pointer every frame instead of trusting those events alone.
+local Focus
+local HoverSet = {}
+
+local function isShown(inst)
+	local node = inst
+	while node and node:IsA("GuiObject") do
+		if not node.Visible then return false end
+		node = node.Parent
+	end
+	return true
+end
+
+local function covered(inst, point)
+	local win = Focus
+	if not win then return false end
+	local dropdown = win.OpenDropdown
+	if dropdown then
+		if inst:IsDescendantOf(dropdown.Panel) then return false end
+		if inside(dropdown.Panel, point) then return true end
+	end
+	local popup = win.ActivePopup
+	if popup and inside(popup.Frame, point) and not inst:IsDescendantOf(popup.Frame) then return true end
+	if win.Search and win.Search.Open and not inst:IsDescendantOf(win.Search.Overlay) then return true end
+	return false
+end
+
+local function hoverable(inst, onEnter, onLeave)
+	local entered = false
+	local function leave()
+		if not entered then return end
+		entered = false
+		HoverSet[inst] = nil
+		onLeave()
+	end
+	inst.MouseEnter:Connect(function()
+		if entered or covered(inst, mousePos()) then return end
+		entered = true
+		HoverSet[inst] = leave
+		onEnter()
+	end)
+	inst.MouseLeave:Connect(leave)
+	inst.Destroying:Once(function() HoverSet[inst] = nil end)
+end
+
+function sweepHover()
+	if next(HoverSet) == nil then return end
+	local point = mousePos()
+	for inst, leave in HoverSet do
+		if not inside(inst, point) or not isShown(inst) or covered(inst, point) then leave() end
+	end
+end
+
+-------------------------------------------------------------------------------
+-- Fader: one animated alpha drives every transparency beneath a root
+-------------------------------------------------------------------------------
+
+local Fader = {}
+Fader.__index = Fader
+
+local function newFader(root)
+	return setmetatable({ Root = root, Alpha = 1, Entries = nil }, Fader)
+end
+
+local function captureFade(root)
+	local entries = {}
+	local function add(inst, prop)
+		-- A value that's still animating would be restored stale when the fade ends.
+		if NoFade[inst] or (Tracks[inst] and Tracks[inst][prop]) then return end
+		local base = inst[prop]
+		if base < 1 then table.insert(entries, { inst, prop, base }) end
+	end
+	local function visit(inst)
+		if inst:IsA("GuiObject") then
+			if inst ~= root and not inst.Visible then return end
+			add(inst, "BackgroundTransparency")
+			if TEXT_CLASSES[inst.ClassName] then add(inst, "TextTransparency") end
+			if inst:IsA("ImageLabel") then add(inst, "ImageTransparency") end
+		elseif inst:IsA("UIStroke") or inst.ClassName == "UIShadow" then
+			add(inst, "Transparency")
+		end
+		for _, child in inst:GetChildren() do visit(child) end
+	end
+	visit(root)
+	return entries
+end
+
+function Fader:_apply(alpha)
+	local entries = self.Entries
+	if not entries then return end
+	for _, e in entries do
+		e[1][e[2]] = 1 - (1 - e[3]) * alpha
+	end
+end
+
+function Fader:Show(onDone, preset)
+	if not self.Entries then
+		self.Entries = captureFade(self.Root)
+		self.Alpha = 0
+		self:_apply(0)
+	end
+	self.Root.Visible = true
+	animate(self, "Alpha", 1, preset or "Smooth", {
+		Step = function(value) self:_apply(value) end,
+		Done = function()
+			self.Entries = nil
+			if onDone then onDone() end
+		end,
+	})
+end
+
+function Fader:Hide(onDone, preset)
+	if not self.Entries then
+		self.Entries = captureFade(self.Root)
+		self.Alpha = 1
+	end
+	animate(self, "Alpha", 0, preset or "Fast", {
+		Step = function(value) self:_apply(value) end,
+		Done = function()
+			self.Root.Visible = false
+			self:_apply(1)
+			self.Entries = nil
+			if onDone then onDone() end
+		end,
+	})
+end
+
+-------------------------------------------------------------------------------
+-- Icons: drawn from frames on a 16x16 grid, so no decals have to be uploaded
+-- { kind, x, y, w, h, radius, rotation }   kind: f = fill, h = hole, r = ring
+-------------------------------------------------------------------------------
+
+local Icons = {
+	target = { { "f", 0.5, 0.5, 15, 15, FULL }, { "h", 3, 3, 10, 10, FULL }, { "f", 4.8, 4.8, 6.4, 6.4, FULL } },
+	bullet = { { "f", 1, 4, 3, 8, 1 }, { "f", 5, 4, 6, 8, 1 }, { "f", 8.2, 5.2, 5.6, 5.6, 1, 45 } },
+	smile = {
+		{ "f", 1, 1, 14, 14, FULL }, { "h", 4.4, 5, 2.6, 2.6, FULL }, { "h", 9, 5, 2.6, 2.6, FULL },
+		{ "h", 4.6, 9.8, 6.8, 2, FULL },
+	},
+	globe = {
+		{ "f", 1, 1, 14, 14, FULL }, { "h", 3, 3.2, 4.4, 3, FULL, -20 }, { "h", 8.2, 8, 4.6, 3.8, FULL, 20 },
+		{ "h", 9.8, 2.8, 2.6, 2, FULL }, { "h", 3.4, 9.6, 2.6, 2.6, FULL },
+	},
+	bomb = { { "f", 1, 4, 11, 11, FULL }, { "f", 9.2, 2.8, 4, 3, 0.5, 45 }, { "f", 12.8, 0.8, 2.4, 2.4, FULL } },
+	file = {
+		{ "f", 3, 1, 10, 14, 1.5 }, { "h", 10.6, -0.8, 4.2, 4.2, 0, 45 }, { "h", 5.5, 7.5, 5, 1.1, 0 },
+		{ "h", 5.5, 10.3, 5, 1.1, 0 },
+	},
+	gear = {
+		{ "f", 6.5, 0.8, 3, 14.4, 0.6, 0 }, { "f", 6.5, 0.8, 3, 14.4, 0.6, 45 }, { "f", 6.5, 0.8, 3, 14.4, 0.6, 90 },
+		{ "f", 6.5, 0.8, 3, 14.4, 0.6, 135 }, { "f", 2.6, 2.6, 10.8, 10.8, FULL }, { "h", 5.6, 5.6, 4.8, 4.8, FULL },
+	},
+	robot = {
+		{ "f", 7.2, 2, 1.6, 3.5, 0 }, { "f", 6.4, 0.5, 3.2, 3.2, FULL }, { "f", 2.2, 5, 11.6, 9.4, 2 },
+		{ "f", 0.2, 8, 1.4, 4, 0.5 }, { "f", 14.4, 8, 1.4, 4, 0.5 }, { "h", 4.6, 7.6, 2.5, 2.5, FULL },
+		{ "h", 8.9, 7.6, 2.5, 2.5, FULL }, { "h", 5.4, 11.4, 5.2, 1.1, 0 },
+	},
+	wrench = {
+		{ "f", 5.6, 4.2, 3.8, 12.6, 1.4, 45 }, { "f", 8.8, 0.8, 6.6, 6.6, FULL },
+		{ "h", 11.4, -1.2, 3.2, 5.8, 0, 45 },
+	},
+	cube = {
+		{ "f", 4, 1.1, 8, 13.8, 0, 0 }, { "f", 4, 1.1, 8, 13.8, 0, 60 }, { "f", 4, 1.1, 8, 13.8, 0, 120 },
+		{ "h", 7.5, 8, 1, 6.6, 0, 0 }, { "h", 4.6, 2.6, 1, 6.8, 0, 120 }, { "h", 10.4, 2.6, 1, 6.8, 0, 60 },
+	},
+	search = { { "r", 2, 2, 9, 9, FULL, 0, 1.7 }, { "f", 9.6, 11.2, 5.6, 2, FULL, 45 } },
+	user = { { "f", 5, 1, 6, 6, FULL }, { "f", 2.5, 8.5, 11, 6.5, 3 } },
+	key = {
+		{ "f", 1, 8.5, 7, 7, FULL }, { "f", 6.2, 5, 9, 2.2, 0.6, -45 }, { "f", 11.2, 4.6, 3.4, 2, 0.4, 45 },
+		{ "h", 3.1, 10.6, 2.8, 2.8, FULL },
+	},
+	grip = { { "f", 5.5, 11.3, 11, 1.5, FULL, -45 }, { "f", 10.2, 12.7, 5.6, 1.5, FULL, -45 } },
+	check = { { "f", 2, 8.4, 6.2, 2, FULL, 45 }, { "f", 5.2, 6.8, 10, 2, FULL, -45 } },
+	layout = { { "f", 0.5, 1, 15, 4.5, 1 }, { "f", 0.5, 6.5, 7, 8.5, 1 }, { "f", 8.5, 6.5, 7, 8.5, 1 } },
+	reset = { { "r", 2.6, 2.6, 10.8, 10.8, FULL, 0, 1.8 }, { "h", 9.5, 0.5, 6, 5.5, 0 }, { "f", 9.2, 1.2, 4.6, 4.6, 0.5, 45 } },
+	logo = (function()
+		local parts = { { "f", 0.6, 0.6, 14.8, 14.8, FULL } }
+		for arm = 0, 2 do
+			for step = 0, 3 do
+				local degrees = arm * 120 + step * 42
+				local angle, radius = math.rad(degrees), 6.3 - step * 1.45
+				local cx, cy = 8 + math.cos(angle) * radius, 8 + math.sin(angle) * radius
+				table.insert(parts, { "h", cx - 2, cy - 0.6, 4, 1.2, FULL, degrees + 118 })
+			end
+		end
+		table.insert(parts, { "h", 7, 7, 2, 2, FULL })
+		return parts
+	end)(),
+}
+
+local function makeIcon(parent, name, size, color, hole, props)
+	props = props or {}
+	local root = new("Frame", { Name = "Icon", Size = Offset(size, size), Position = props.Position, AnchorPoint = props.AnchorPoint, ZIndex = props.ZIndex }, parent)
+	local icon = { Root = root, Parts = {} }
+	if type(name) == "string" and string.find(name, "rbxasset", 1, true) then
+		local image = new("ImageLabel", { Size = Dim2(1, 0, 1, 0), Image = name }, root)
+		bind(image, "ImageColor3", color)
+		table.insert(icon.Parts, image)
+	else
+		local scale = size / 16
+		for _, part in Icons[name] or Icons.cube do
+			local kind, x, y, w, h, radius, rotation, thickness = table.unpack(part, 1, 8)
+			local frame = new("Frame", {
+				Position = UDim2.fromScale(x / 16, y / 16), Size = UDim2.fromScale(w / 16, h / 16),
+				Rotation = rotation or 0, Radius = radius and radius > 0 and (radius >= FULL and FULL or math.max(1, round(radius * scale))) or nil,
+			}, root)
+			if kind == "r" then
+				local stroke = new("UIStroke", { Thickness = (thickness or 1.5) * scale }, frame)
+				bind(stroke, "Color", color)
+				table.insert(icon.Parts, stroke)
+			else
+				frame.BackgroundTransparency = 0
+				bind(frame, "BackgroundColor3", kind == "h" and hole or color)
+				table.insert(icon.Parts, frame)
+			end
+		end
+	end
+	function icon.Update(preset)
+		for _, part in icon.Parts do refresh(part, preset) end
+	end
+	return icon
+end
+
+-- Hover and press colours resolved through the theme, so a theme change can't strand a stale colour.
+local function interactive(target, base, hover, press, handle)
+	local state = { Hover = false, Press = false }
+	local source = handle or target
+	bind(target, "BackgroundColor3", function()
+		if state.Press and press then return Current[press] end
+		if state.Hover then return Current[hover or "HoveredElement"] end
+		return Current[base]
+	end)
+	hoverable(source, function() state.Hover = true; refresh(target) end, function() state.Hover, state.Press = false, false; refresh(target) end)
+	if source:IsA("GuiButton") then
+		source.MouseButton1Down:Connect(function() state.Press = true; refresh(target) end)
+		source.MouseButton1Up:Connect(function() state.Press = false; refresh(target) end)
+	end
+	return state
+end
+
+-------------------------------------------------------------------------------
+-- Classes
+-------------------------------------------------------------------------------
+
+local Window, Tab, Section, Column = {}, {}, {}, {}
+Window.__index, Tab.__index, Section.__index, Column.__index = Window, Tab, Section, Column
+
+local function formatNumber(value, decimals)
+	if decimals and decimals > 0 then return string.format("%." .. decimals .. "f", value) end
+	return tostring(floor(value + 0.5))
+end
+
+local function keyName(key)
+	if key == nil then return "-" end
+	local short = {
+		LeftShift = "LS", RightShift = "RS", LeftControl = "LC", RightControl = "RC", LeftAlt = "LA", RightAlt = "RA",
+		MouseButton1 = "M1", MouseButton2 = "M2", MouseButton3 = "M3", Return = "Ent", Backspace = "Bk",
+		One = "1", Two = "2", Three = "3", Four = "4", Five = "5", Six = "6", Seven = "7", Eight = "8", Nine = "9", Zero = "0",
+	}
+	return short[key.Name] or key.Name
+end
+
+local function makeChip(parent, text, anchorRight, outerHeight)
+	local height = (outerHeight or Metrics.ChipH) - 2
+	local chip = new("Frame", {
+		Bg = "Element", Radius = Metrics.Radius, Border = "Outline", Size = Offset(16, height),
+		AnchorPoint = anchorRight and Vec2(1, 0) or nil,
+	}, parent)
+	addGradient(chip)
+	local caption = label(chip, { Fg = "InactiveText", Text = text, TextSize = 11, X = 4, RowH = height })
+	return chip, caption
+end
+
+-- Sizes a chip around its text. Widths given to onFit are outer widths, borders included.
+local function fitChip(chip, text, minimum, onFit)
+	local height = chip.Size.Y.Offset
+	local function apply(bounds)
+		local width = math.max((minimum or 2) - 2, bounds + 8)
+		chip.Size = Offset(width, height)
+		text.Position = Offset(floor((width - bounds) / 2), text.Position.Y.Offset)
+		if onFit then onFit(width + 2) end
+		return width
+	end
+	local function fit() apply(math.ceil(text.TextBounds.X)) end
+	text:GetPropertyChangedSignal("TextBounds"):Connect(fit)
+	fit()
+	return apply, fit
+end
+
+-- Click a slider amount to type a value; Enter or clicking away commits, anything non-numeric reverts.
+local function makeEditable(chip, text, read, write, apply, fit)
+	local height = chip.Size.Y.Offset
+	local hit = new("TextButton", { Size = Dim2(1, 0, 1, 0), ZIndex = 2 }, chip)
+	interactive(chip, "Element", nil, nil, hit)
+	local editing = false
+	local stroke = chip:FindFirstChildOfClass("UIStroke")
+	bind(stroke, "Color", function() return editing and Current.Accent or Current.Outline end)
+	local box = new("TextBox", {
+		Fg = "Text", TextSize = 11, Visible = false, ZIndex = 3, ClearTextOnFocus = false,
+		Position = Offset(4, capOffset(height, 11)), Size = Dim2(1, -8, 0, height),
+	}, chip)
+	box:GetPropertyChangedSignal("Text"):Connect(function()
+		if editing then apply(math.ceil(box.TextBounds.X)) end
+	end)
+	hit.MouseButton1Click:Connect(function()
+		editing = true
+		refresh(stroke)
+		box.Text = read()
+		text.Visible, box.Visible = false, true
+		box:CaptureFocus()
+		box.CursorPosition = #box.Text + 1
+		box.SelectionStart = 1
+	end)
+	box.FocusLost:Connect(function()
+		if not editing then return end
+		editing = false
+		refresh(stroke)
+		local number = tonumber(string.match(box.Text, "%-?%d*%.?%d+") or "")
+		box.Visible, text.Visible = false, true
+		if number then write(number) end
+		fit()
+	end)
+end
+
+-------------------------------------------------------------------------------
+-- Column
+-------------------------------------------------------------------------------
+
+function Column:Layout(animated)
+	local y = 0
+	for _, section in self.Sections do
+		section.Y = y
+		if not section.Dragging and not section.Dropping then
+			place(section.Root, "Position", Offset(0, y), animated, "Settle")
+		end
+		y += section.TotalH + Metrics.SectionGap
+	end
+	self.ContentH = math.max(0, y - Metrics.SectionGap)
+	self.Scroll.CanvasSize = Offset(0, self.ContentH)
+	self:ClampScroll()
+end
+
+function Column:ClampScroll()
+	-- Uses the window's own height so it's right on the same frame as a resize.
+	self.Target = math.clamp(self.Target, 0, math.max(0, self.ContentH - (self.Tab.Window.Height - Metrics.Pad * 2)))
+end
+
+function Column:ScrollTo(y)
+	self.Target = y
+	self:ClampScroll()
+	animate(self.Scroll, "CanvasPosition", Vec2(0, self.Target), "Soft")
+end
+
+-------------------------------------------------------------------------------
+-- Section
+-------------------------------------------------------------------------------
+
+function Section:Layout(animated)
+	local y, any = Metrics.Pad, false
+	for _, item in self.Items do
+		if item.Visible then
+			item.Y, any = y, true
+			place(item.Frame, "Position", Offset(0, y), animated)
+			y += item.Height + Metrics.Gap
+		end
+	end
+	if any then y -= Metrics.Gap end
+	self.CardH = y + Metrics.Pad
+	self.TotalH = self.HeaderH + self.CardH
+	place(self.Card, "Size", Dim2(1, -2, 0, self.CardH - 2), animated)
+	if not self.Dragging then place(self.Root, "Size", Dim2(1, 0, 0, self.TotalH), animated) end
+	if self.Column then self.Column:Layout(animated) end
+end
+
+function Section:_item(height, kind, name, indexed)
+	local frame = new("Frame", { Size = Dim2(1, 0, 0, height) }, self.Body)
+	local item = { Frame = frame, Height = height, Kind = kind, Name = name, Section = self, Slots = {}, Visible = true, Y = 0 }
+	table.insert(self.Items, item)
+	if name and indexed ~= false then table.insert(self.Window.Index, item) end
+	self:Layout(false)
+	return item
+end
+
+local function layoutSlots(item)
+	local x = 0
+	for _, slot in item.Slots do
+		x += slot.Gap
+		slot.Frame.Position = Dim2(1, -x - 1, 0, floor((Metrics.Row - slot.Height) / 2) + 1)
+		x += slot.Width
+	end
+	if item.Label then item.Label.Size = Dim2(1, -(x + Metrics.Gap), 0, Metrics.Row) end
+end
+
+local function addSlot(item, frame, width, height, gap)
+	local slot = { Frame = frame, Width = width, Height = height, Gap = #item.Slots == 0 and 0 or gap }
+	frame.AnchorPoint = Vec2(1, 0)
+	table.insert(item.Slots, slot)
+	layoutSlots(item)
+	return slot
+end
+
+local function attachKeybind(section, item, options)
+	local win = section.Window
+	local object = {
+		Key = options.Key, Mode = options.Mode or "Toggle", Listening = false,
+		OnPress = options.OnPress, OnRelease = options.OnRelease, Name = options.Name,
+	}
+	local chip, text = makeChip(item.Frame, keyName(object.Key))
+	local button = new("TextButton", { Size = Dim2(1, 0, 1, 0), ZIndex = 2 }, chip)
+	local slot = addSlot(item, chip, 18, Metrics.ChipH, Metrics.Gap + 2)
+	fitChip(chip, text, 18, function(width)
+		slot.Width = width
+		layoutSlots(item)
+	end)
+	interactive(chip, "Element", nil, nil, button)
+	bind(text, "TextColor3", function()
+		if object.Listening then return Current.Accent end
+		return Current.InactiveText
+	end)
+	function object.Refresh()
+		setText(text, object.Listening and "..." or keyName(object.Key))
+		refresh(text)
+		if object.OnKeyChanged then object.OnKeyChanged() end
+	end
+	function object:Set(key)
+		object.Key = key
+		object.Refresh()
+	end
+	button.MouseButton1Click:Connect(function()
+		object.Listening = true
+		win.Listening = object
+		object.Refresh()
+	end)
+	button.MouseButton2Click:Connect(function() win:OpenKeybindMenu(chip, object) end)
+	object.Chip, object.Label = chip, text
+	table.insert(win.Binds, object)
+	return object
+end
+
+local function attachColor(section, item, options)
+	local win = section.Window
+	local color = {
+		Value = options.Default or Color3.new(1, 1, 1), Alpha = options.Alpha or 0, Animation = "None",
+		Callback = options.Callback, Flag = options.Flag,
+	}
+	local swatch = new("TextButton", {
+		Size = Offset(Metrics.Swatch - 2, Metrics.Swatch - 2), Radius = Metrics.Radius, BackgroundTransparency = 0,
+		BackgroundColor3 = color.Value, Border = "Outline",
+	}, item.Frame)
+	addSlot(item, swatch, Metrics.Swatch, Metrics.Swatch, Metrics.Gap + 2)
+	color.Swatch = swatch
+	function color:Set(value, alpha, silent)
+		color.Value = value
+		if alpha ~= nil then color.Alpha = alpha end
+		swatch.BackgroundColor3 = value
+		if win.Picker.Target == color and not win.Picker.Dragging then win.Picker.Sync() end
+		if not silent then fire(color.Callback, value, color.Alpha) end
+	end
+	swatch.MouseButton1Click:Connect(function() win:OpenPicker(swatch, color) end)
+	table.insert(win.Colors, color)
+	return color
+end
+
+local function addInlineControls(section, item, options, name)
+	local keybind, color
+	if options.Color then
+		color = attachColor(section, item, { Default = options.Color, Alpha = options.ColorAlpha, Callback = options.ColorCallback })
+	end
+	if options.Keybind ~= nil then
+		keybind = attachKeybind(section, item, { Key = options.Keybind, Mode = options.KeybindMode, Name = options.KeybindName or name })
+	end
+	return keybind, color
+end
+
+-- Every element joins configs automatically under Tab/Section/Name unless NoSave is set.
+local function register(section, object, options, item)
+	local win = section.Window
+	win.FlagOwners[item] = object
+	if options.NoSave then return nil end
+	local base = options.Flag or (section.Tab.Name .. "/" .. section.Name .. "/" .. tostring(options.Name or item.Kind))
+	local flag, count = base, 1
+	while win.Flags[flag] do
+		count += 1
+		flag = base .. "#" .. count
+	end
+	win.Flags[flag] = object
+	object.Flag = flag
+	return flag
+end
+
+function Section:Toggle(options)
+	local win, name = self.Window, options.Name
+	local item = self:_item(Metrics.Row, "Toggle", name)
+	local toggle = { Value = options.Default == true, Item = item, Callback = options.Callback }
+	local hit = new("TextButton", { Position = Offset(0, -3), Size = Dim2(1, 0, 1, 6) }, item.Frame)
+	local hovering = false
+	local text = label(item.Frame, {
+		Text = name, Truncate = Enum.TextTruncate.AtEnd,
+		Fg = function()
+			if toggle.Value then return Current.Text end
+			return hovering and Current.InactiveText:Lerp(Current.Text, 0.45) or Current.InactiveText
+		end,
+	})
+	item.Label = text
+	local track = new("Frame", {
+		Bg = function() return toggle.Value and Current.Accent or Current.Element end,
+		Size = Offset(Metrics.ToggleW - 2, Metrics.ToggleH - 2), Radius = FULL, Border = "Outline",
+	}, item.Frame)
+	addGradient(track)
+	local knob = new("Frame", {
+		Bg = function() return toggle.Value and Current.Text or Current.InactiveText end,
+		Size = Offset(Metrics.ToggleKnob, Metrics.ToggleKnob), Radius = FULL,
+	}, track)
+	addSlot(item, track, Metrics.ToggleW, Metrics.ToggleH, 0)
+
+	local function render(animated)
+		local x = toggle.Value and Metrics.ToggleW - 2 - Metrics.ToggleKnob - 2 or 2
+		place(knob, "Position", Offset(x, 2), animated, "Knob")
+		local preset = animated and "Fast" or false
+		refresh(track, preset); refresh(knob, preset); refresh(text, preset)
+	end
+	local function syncHotkey()
+		if toggle.Keybind then win:SetHotkeyActive(toggle.Keybind, toggle.Value) end
+	end
+
+	function toggle:Set(value, silent)
+		value = value == true
+		if value == toggle.Value then return end
+		toggle.Value = value
+		render(true)
+		syncHotkey()
+		if not silent then fire(toggle.Callback, value) end
+	end
+
+	hoverable(hit, function()
+		hovering = true
+		refresh(text)
+	end, function()
+		hovering = false
+		refresh(text)
+	end)
+	hit.MouseButton1Click:Connect(function() toggle:Set(not toggle.Value) end)
+
+	local hotkeyName = options.KeybindName or (name == "Enabled" and self.Name) or name
+	options.KeybindName = hotkeyName
+	toggle.Keybind, toggle.Color = addInlineControls(self, item, options, hotkeyName)
+	if toggle.Keybind then
+		toggle.Keybind.OnPress = function()
+			if toggle.Keybind.Mode == "Hold" then toggle:Set(true) else toggle:Set(not toggle.Value) end
+		end
+		toggle.Keybind.OnRelease = function()
+			if toggle.Keybind.Mode == "Hold" then toggle:Set(false) end
+		end
+		toggle.Keybind.OnKeyChanged = syncHotkey
+	end
+	render(false)
+	syncHotkey()
+	local flag = register(self, toggle, options, item)
+	if flag and toggle.Keybind then win.Flags[flag .. "/Key"] = toggle.Keybind end
+	if flag and toggle.Color then win.Flags[flag .. "/Color"] = toggle.Color end
+	return toggle
+end
+
+function Section:Label(options)
+	local name = options.Name or options.Text
+	local item = self:_item(Metrics.Row, "Label", name, false)
+	local text = label(item.Frame, { Text = name, Truncate = Enum.TextTruncate.AtEnd })
+	item.Label = text
+	local object = { Item = item, Instance = text }
+	function object:Set(value) setText(text, value) end
+	object.Keybind, object.Color = addInlineControls(self, item, options, name)
+	return object
+end
+
+function Section:Divider()
+	local item = self:_item(Metrics.DividerH, "Divider", nil, false)
+	new("Frame", { Bg = "Element", Position = Offset(1, 1), Size = Dim2(1, -2, 1, -2), Radius = FULL, Border = "Outline" }, item.Frame)
+	return item
+end
+
+function Section:Keybind(options)
+	local item = self:_item(Metrics.Row, "Keybind", options.Name)
+	item.Label = label(item.Frame, { Text = options.Name, Truncate = Enum.TextTruncate.AtEnd })
+	local object = attachKeybind(self, item, { Key = options.Default, Mode = options.Mode, Name = options.Name, OnPress = options.Callback })
+	object.Item = item
+	register(self, object, options, item)
+	return object
+end
+
+function Section:Colorpicker(options)
+	local item = self:_item(Metrics.Row, "Colorpicker", options.Name, options.Indexed)
+	item.Label = label(item.Frame, { Text = options.Name, Truncate = Enum.TextTruncate.AtEnd })
+	local object = attachColor(self, item, options)
+	object.Item = item
+	register(self, object, options, item)
+	return object
+end
+
+local function trackWidth(win)
+	return win.ColumnW - Metrics.Pad * 2 - 2
+end
+
+local function makeTrack(parent)
+	local track = new("Frame", {
+		Bg = "Element", Position = Offset(1, Metrics.TrackY + 1), Size = Dim2(1, -2, 0, Metrics.TrackH - 2),
+		Radius = FULL, Border = "Outline",
+	}, parent)
+	addGradient(track)
+	local fill = new("Frame", { Name = "Fill", Bg = "Accent", Radius = FULL, Size = Dim2(0, 0, 1, 0) }, track)
+	addGradient(fill)
+	local hit = new("TextButton", { Position = Offset(-4, Metrics.Row), Size = Dim2(1, 8, 0, Metrics.Row + 1), ZIndex = 4 }, parent)
+	return track, fill, hit
+end
+
+local function makeKnob(track)
+	return new("Frame", { Name = "Knob", Bg = "Text", Size = Offset(Metrics.Knob, Metrics.Knob), Radius = FULL, ZIndex = 3 }, track)
+end
+
+local function knobPixels(alpha, width)
+	return round(Metrics.TrackInset + alpha * (width - Metrics.TrackInset * 2))
+end
+
+-- Pixel positions keep the knob centred exactly: the same overhang above and below the track.
+local function placeKnob(knob, pixels, animated)
+	place(knob, "Position", Offset(pixels - floor(Metrics.Knob / 2), floor((Metrics.TrackH - 2 - Metrics.Knob) / 2)), animated, "Follow")
+end
+
+local function alphaAt(track, point)
+	local inset = Metrics.TrackInset
+	return clamp01((point.X - track.AbsolutePosition.X - inset) / (track.AbsoluteSize.X - inset * 2))
+end
+
+function Section:Slider(options)
+	local item = self:_item(Metrics.SliderH, "Slider", options.Name)
+	local caption = label(item.Frame, { Text = options.Name, Truncate = Enum.TextTruncate.AtEnd })
+	local minimum, maximum = options.Min or 0, options.Max or 100
+	local decimals, suffix = options.Decimals or 0, options.Suffix or ""
+	local slider = { Value = minimum, Item = item, Callback = options.Callback }
+	local chip, chipText = makeChip(item.Frame, "", true, Metrics.ValueChipH)
+	chip.Position = Dim2(1, -1, 0, 0)
+	local apply, fit = fitChip(chip, chipText, 24, function(width) caption.Size = Dim2(1, -(width + Metrics.Gap), 0, Metrics.Row) end)
+	local track, fill, hit = makeTrack(item.Frame)
+	local knob = makeKnob(track)
+
+	local function render(animated)
+		local alpha = maximum == minimum and 0 or (slider.Value - minimum) / (maximum - minimum)
+		local pixels = knobPixels(alpha, trackWidth(self.Window))
+		placeKnob(knob, pixels, animated)
+		place(fill, "Size", Dim2(0, pixels, 1, 0), animated, "Follow")
+	end
+
+	function slider:Set(value, silent, animated)
+		local step = 10 ^ -decimals
+		value = math.clamp(floor(value / step + 0.5) * step, minimum, maximum)
+		local changed = value ~= slider.Value
+		slider.Value = value
+		setText(chipText, formatNumber(value, decimals) .. suffix)
+		render(animated ~= false)
+		if changed and not silent then fire(slider.Callback, value) end
+	end
+
+	makeEditable(chip, chipText, function() return formatNumber(slider.Value, decimals) end, function(number) slider:Set(number) end, apply, fit)
+
+	local function fromMouse(point)
+		slider:Set(minimum + (maximum - minimum) * alphaAt(track, point))
+	end
+	hit.InputBegan:Connect(function(input)
+		if not isClick(input) then return end
+		fromMouse(mousePos())
+		beginDrag(fromMouse)
+	end)
+
+	table.insert(self.Window.ResizeJobs, function() render(false) end)
+	slider:Set(options.Default or minimum, true, false)
+	register(self, slider, options, item)
+	return slider
+end
+
+function Section:RangeSlider(options)
+	local item = self:_item(Metrics.SliderH, "Range Slider", options.Name)
+	local caption = label(item.Frame, { Text = options.Name, Truncate = Enum.TextTruncate.AtEnd })
+	local minimum, maximum = options.Min or 0, options.Max or 100
+	local decimals, suffix = options.Decimals or 0, options.Suffix or ""
+	local default = options.Default or { minimum, maximum }
+	local range = { Value = { default[1], default[2] }, Item = item, Callback = options.Callback }
+	local highChip, highText = makeChip(item.Frame, "", true, Metrics.ValueChipH)
+	local lowChip, lowText = makeChip(item.Frame, "", true, Metrics.ValueChipH)
+	highChip.Position = Dim2(1, -1, 0, 0)
+	local highWidth, lowWidth = 24, 24
+	local function layoutChips()
+		lowChip.Position = Dim2(1, -(highWidth + Metrics.ChipGap + 1), 0, 0)
+		caption.Size = Dim2(1, -(highWidth + lowWidth + Metrics.ChipGap + Metrics.Gap), 0, Metrics.Row)
+	end
+	local applyHigh, fitHigh = fitChip(highChip, highText, 24, function(width) highWidth = width; layoutChips() end)
+	local applyLow, fitLow = fitChip(lowChip, lowText, 24, function(width) lowWidth = width; layoutChips() end)
+	local track, fill, hit = makeTrack(item.Frame)
+	local lowKnob, highKnob = makeKnob(track), makeKnob(track)
+
+	local function alphaOf(value) return (value - minimum) / (maximum - minimum) end
+
+	local function render(animated)
+		local width = trackWidth(self.Window)
+		local low, high = knobPixels(alphaOf(range.Value[1]), width), knobPixels(alphaOf(range.Value[2]), width)
+		placeKnob(lowKnob, low, animated)
+		placeKnob(highKnob, high, animated)
+		place(fill, "Position", Dim2(0, low, 0, 0), animated, "Follow")
+		place(fill, "Size", Dim2(0, high - low, 1, 0), animated, "Follow")
+	end
+
+	function range:Set(value, silent, animated)
+		range.Value = { math.min(value[1], value[2]), math.max(value[1], value[2]) }
+		setText(lowText, formatNumber(range.Value[1], decimals) .. suffix)
+		setText(highText, formatNumber(range.Value[2], decimals) .. suffix)
+		render(animated ~= false)
+		if not silent then fire(range.Callback, range.Value) end
+	end
+
+	local function snapped(value)
+		local step = 10 ^ -decimals
+		return math.clamp(floor(value / step + 0.5) * step, minimum, maximum)
+	end
+
+	makeEditable(lowChip, lowText, function() return formatNumber(range.Value[1], decimals) end, function(number)
+		range:Set({ math.min(snapped(number), range.Value[2]), range.Value[2] })
+	end, applyLow, fitLow)
+	makeEditable(highChip, highText, function() return formatNumber(range.Value[2], decimals) end, function(number)
+		range:Set({ range.Value[1], math.max(snapped(number), range.Value[1]) })
+	end, applyHigh, fitHigh)
+
+	local active = 1
+	local function valueAt(point)
+		return snapped(minimum + (maximum - minimum) * alphaAt(track, point))
+	end
+	local function fromMouse(point)
+		local value, nextValue = valueAt(point), { range.Value[1], range.Value[2] }
+		if active == 1 then
+			nextValue[1] = math.min(value, nextValue[2])
+		else
+			nextValue[2] = math.max(value, nextValue[1])
+		end
+		range:Set(nextValue)
+	end
+	hit.InputBegan:Connect(function(input)
+		if not isClic... (73 KB left)
